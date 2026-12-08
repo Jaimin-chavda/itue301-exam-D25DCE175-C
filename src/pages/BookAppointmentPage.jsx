@@ -50,7 +50,7 @@ export default function BookAppointmentPage() {
         <option value="">Select doctor</option>
         {doctors.map((d) => (
           <option key={d._id} value={d._id}>
-            {d.name} - {d.specialization} (₹{d.consultationFee})
+            {d.name} - {d.specialization} (₹{d.consultationFee}){!d.isAvailable ? ' (Unavailable)' : ''}
           </option>
         ))}
       </select>

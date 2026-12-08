@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import AppointmentCard from '../components/AppointmentCard';
-import { getAppointments, updateStatus } from '../api';
+import { cancelAppointment, getAppointments } from '../api';
 
 export default function MyAppointmentsPage() {
   const [appointments, setAppointments] = useState([]);
@@ -16,7 +16,7 @@ export default function MyAppointmentsPage() {
 
   const handleCancel = async (appointmentNo) => {
     try {
-      await updateStatus(appointmentNo, 'cancelled');
+      await cancelAppointment(appointmentNo);
       setAppointments((list) =>
         list.map((a) => (a.appointmentNo === appointmentNo ? { ...a, status: 'cancelled' } : a))
       );

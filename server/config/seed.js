@@ -23,7 +23,7 @@ const DOCTORS = [
     name: "Dr. Neha Patel",
     specialization: "Orthopedics",
     consultationFee: 650,
-    isAvailable: true,
+    isAvailable: false,
   },
 ];
 

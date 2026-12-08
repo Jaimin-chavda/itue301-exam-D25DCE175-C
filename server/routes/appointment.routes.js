@@ -1,11 +1,15 @@
 const express = require("express");
 const authGuard = require("../middleware/authGuard");
+const authorize = require("../middleware/authorize");
 const cacheResponse = require("../middleware/cache");
 const validateAppointment = require("../middleware/validateAppointment");
+const { ROLES } = require("../config/constants");
 const {
   listAppointments,
+  getMyAppointments,
   getAppointment,
   bookAppointment,
+  cancelAppointment,
   updateAppointmentStatus,
 } = require("../controllers/appointment.controller");
 
@@ -30,10 +34,31 @@ router.get(
   listAppointments,
 );
 
-router.post("/", validateAppointment, bookAppointment);
+router.post(
+  "/",
+  authorize(ROLES.PATIENT),
+  validateAppointment,
+  bookAppointment,
+);
+
+router.get(
+  "/my",
+  authorize(ROLES.PATIENT),
+  getMyAppointments,
+);
 
 router.get("/:id", getAppointment);
 
-router.patch("/:id/status", updateAppointmentStatus);
+router.patch(
+  "/:id/cancel",
+  authorize(ROLES.PATIENT),
+  cancelAppointment,
+);
+
+router.patch(
+  "/:id/status",
+  authorize(ROLES.DOCTOR),
+  updateAppointmentStatus,
+);
 
 module.exports = router;

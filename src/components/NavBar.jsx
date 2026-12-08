@@ -16,10 +16,10 @@ export default function NavBar() {
       {!token && <Link to="/">Login</Link>}
       {token && (
         <>
-          <Link to="/book">Book Appointment</Link>
-          <Link to="/my-appointments">My Appointments</Link>
+          {role !== 'doctor' && <Link to="/book">Book Appointment</Link>}
+          {role !== 'doctor' && <Link to="/my-appointments">My Appointments</Link>}
           {role === 'doctor' && <Link to="/doctor">Doctor Panel</Link>}
-          <span className="spacer">{user.name} ({role})</span>
+          <span className="spacer">{user?.name} ({role})</span>
           <button onClick={handleLogout}>Logout</button>
         </>
       )}

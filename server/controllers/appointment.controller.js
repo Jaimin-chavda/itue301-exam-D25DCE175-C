@@ -1,7 +1,7 @@
+const crypto = require("crypto");
 const mongoose = require("mongoose");
 const Appointment = require("../models/Appointment");
 const Doctor = require("../models/Doctor");
-const Counter = require("../models/Counter");
 const asyncHandler = require("../middleware/asyncHandler");
 const {
   ACTIVE_APPOINTMENT_STATUSES,
@@ -19,8 +19,12 @@ const {
 const reminderEvents = require("../events/appointmentEvents");
 
 const POPULATE_FIELDS = [
-  { path: "doctorId", select: "name specialization consultationFee" },
+  { path: "doctorId", select: "name specialization" },
   { path: "patientId", select: "name email phone" },
+];
+
+const MY_APPOINTMENT_POPULATE_FIELDS = [
+  { path: "doctorId", select: "name specialization" },
 ];
 
 function parseDateOnly(value) {
@@ -50,15 +54,18 @@ function utcToday() {
 
 function serializeAppointment(appointment) {
   const object = appointment.toObject({ virtuals: true });
-  const { id, doctorId, patientId, ...appointmentObject } = object;
 
   return {
-    ...appointmentObject,
-    doctorId: doctorId && doctorId._id ? doctorId._id : doctorId,
-    doctorName: doctorId && doctorId.name ? doctorId.name : null,
-    patientId: patientId && patientId._id ? patientId._id : patientId,
-    patientName: patientId && patientId.name ? patientId.name : null,
+    ...object,
+    doctorName:
+      object.doctorId && object.doctorId.name ? object.doctorId.name : null,
+    patientName:
+      object.patientId && object.patientId.name ? object.patientId.name : null,
   };
+}
+
+function generateAppointmentNo() {
+  return `MS${Date.now()}${crypto.randomInt(1000, 10000)}`;
 }
 
 function documentId(value) {
@@ -137,6 +144,14 @@ const listAppointments = asyncHandler(async (req, res) => {
   res.json(appointments.map(serializeAppointment));
 });
 
+const getMyAppointments = asyncHandler(async (req, res) => {
+  const appointments = await Appointment.find({ patientId: req.user.id })
+    .populate(MY_APPOINTMENT_POPULATE_FIELDS)
+    .sort({ date: -1, createdAt: -1 });
+
+  res.json(appointments.map(serializeAppointment));
+});
+
 const getAppointment = asyncHandler(async (req, res) => {
   const appointment = await findAppointment(req.params.id);
 
@@ -201,14 +216,14 @@ const bookAppointment = asyncHandler(async (req, res) => {
   const doctor = await Doctor.findById(doctorId);
 
   if (!doctor) {
-    return res.status(404).json({
+    return res.status(400).json({
       success: false,
       message: "Doctor not found",
     });
   }
 
   if (!doctor.isAvailable) {
-    return res.status(409).json({
+    return res.status(400).json({
       success: false,
       message: "This doctor is currently unavailable",
     });
@@ -235,30 +250,41 @@ const bookAppointment = asyncHandler(async (req, res) => {
         )
       : doctor.consultationFee;
 
-  const sequence = await Counter.next("appointmentNo");
+  let appointment = null;
 
-  let appointment;
-
-  try {
-    appointment = await Appointment.create({
-      appointmentNo: `APT-${sequence}`,
-      patientId: req.user.id,
-      doctorId: doctor._id,
-      date: appointmentDate,
-      timeSlot,
-      visitType,
-      fee,
-      status: APPOINTMENT_STATUS.BOOKED,
-    });
-  } catch (error) {
-    if (error.code === 11000) {
-      return res.status(409).json({
-        success: false,
-        message: "This slot is already booked",
+  for (let attempt = 0; attempt < 3 && !appointment; attempt += 1) {
+    try {
+      appointment = await Appointment.create({
+        appointmentNo: generateAppointmentNo(),
+        patientId: req.user.id,
+        doctorId: doctor._id,
+        date: appointmentDate,
+        timeSlot,
+        visitType,
+        fee,
+        status: APPOINTMENT_STATUS.BOOKED,
       });
-    }
+    } catch (error) {
+      if (error.code === 11000) {
+        if (error.keyPattern && error.keyPattern.appointmentNo) {
+          continue;
+        }
 
-    throw error;
+        return res.status(409).json({
+          success: false,
+          message: "This slot is already booked",
+        });
+      }
+
+      throw error;
+    }
+  }
+
+  if (!appointment) {
+    return res.status(500).json({
+      success: false,
+      message: "Could not generate a unique appointment number",
+    });
   }
 
   await appointment.populate(POPULATE_FIELDS);
@@ -283,6 +309,47 @@ const bookAppointment = asyncHandler(async (req, res) => {
   }
 
   res.status(201).json(serializeAppointment(appointment));
+});
+
+const cancelAppointment = asyncHandler(async (req, res) => {
+  const appointment = await findAppointment(req.params.id);
+
+  if (!appointment) {
+    return res.status(404).json({
+      success: false,
+      message: "Appointment not found",
+    });
+  }
+
+  if (String(documentId(appointment.patientId)) !== String(req.user.id)) {
+    return res.status(403).json({
+      success: false,
+      message: "You can only cancel your own appointment",
+    });
+  }
+
+  if (appointment.status !== APPOINTMENT_STATUS.BOOKED) {
+    return res.status(400).json({
+      success: false,
+      message: "Only a booked appointment can be cancelled",
+    });
+  }
+
+  appointment.status = APPOINTMENT_STATUS.CANCELLED;
+  await appointment.save();
+  await appointment.populate(POPULATE_FIELDS);
+
+  const payload = {
+    appointmentId: appointment._id,
+    appointmentNo: appointment.appointmentNo,
+    status: appointment.status,
+    actor: req.user.id,
+  };
+
+  appointmentEvents.emit(APPOINTMENT_EVENTS.STATUS_CHANGED, payload);
+  appointmentEvents.emit(APPOINTMENT_EVENTS.CANCELLED, payload);
+
+  res.json(serializeAppointment(appointment));
 });
 
 const updateAppointmentStatus = asyncHandler(async (req, res) => {
@@ -367,7 +434,9 @@ const updateAppointmentStatus = asyncHandler(async (req, res) => {
 
 module.exports = {
   listAppointments,
+  getMyAppointments,
   getAppointment,
   bookAppointment,
+  cancelAppointment,
   updateAppointmentStatus,
 };
