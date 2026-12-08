@@ -52,6 +52,8 @@ export const getDoctors = () => request("/doctors");
 
 export const getAppointments = () => request("/appointments");
 
+export const getMyAppointments = () => request("/appointments/my");
+
 export const bookAppointment = (appointment) =>
   request("/appointments", {
     method: "POST",

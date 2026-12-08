@@ -10,6 +10,7 @@ const app = express();
 
 app.disable("x-powered-by");
 
+app.use(requestLogger);
 app.use(
   cors({
     exposedHeaders: ["X-Cache"],
@@ -17,7 +18,6 @@ app.use(
 );
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(requestLogger);
 
 app.get("/", (req, res) => {
   res.json({

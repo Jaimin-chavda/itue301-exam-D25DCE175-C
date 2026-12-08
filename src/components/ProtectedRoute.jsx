@@ -6,7 +6,7 @@ export default function ProtectedRoute({ children, requiredRole }) {
 
   if (!token) return <Navigate to="/" replace />;
   if (requiredRole && role !== requiredRole) {
-    return <Navigate to={role === 'doctor' ? '/doctor' : '/book'} replace />;
+    return <Navigate to={role === 'doctor' ? '/doctor' : '/my-appointments'} replace />;
   }
   return children;
 }

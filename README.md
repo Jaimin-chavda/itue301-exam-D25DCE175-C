@@ -94,20 +94,44 @@ The API uses `MediSlot-db` by default and syncs Mongoose indexes on startup (`se
 | `PATCH` | `/api/v1/appointments/:id/cancel` | Patient only (owner) |
 | `PATCH` | `/api/v1/appointments/:id/status` | Doctor only |
 
-## Cache Timing Observation (Postman)
+## Lazy-loading Build Evidence
 
-Record response times (in `ms`) from Postman for a cached `GET` endpoint (e.g., `GET /api/v1/doctors` or `GET /api/v1/appointments`), verifying the `X-Cache` response header (`MISS` vs `HIT`):
+Production builds were run with Vite. The eager baseline uses the same source with only the `React.lazy` boundary removed; the current build uses `React.lazy` + `Suspense` for `DoctorPanel`.
+
+| Build | Main JS bundle | DoctorPanel bundle |
+| --- | --- | --- |
+| Eager baseline | `267.45 kB` (`84.85 kB` gzip) | Included in main bundle |
+| Current lazy-loaded route | `274.32 kB` (`86.76 kB` gzip) | `1.54 kB` (`0.73 kB` gzip), separate chunk |
+
+The DoctorPanel chunk is requested only when the `/doctor` route is opened. Since the panel is very small, the dynamic-import runtime overhead slightly increases the main bundle; route-level loading is still verified by the separate emitted chunk.
+
+## Cache Timing Observation
+
+Measured against `GET /api/v1/doctors` on a local API instance. Each MISS was measured after a fresh server start; HIT measurements were successive requests against the same cache instance.
 
 | Run | Cache Status (`X-Cache`) | Response Time (ms) | Notes |
 | --- | --- | --- | --- |
-| Run 1 | `MISS` | | |
-| Run 2 | `MISS` | | |
-| Run 3 | `MISS` | | |
-| **Average (MISS)** | `MISS` | | |
-| Run 1 | `HIT` | | |
-| Run 2 | `HIT` | | |
-| Run 3 | `HIT` | | |
-| **Average (HIT)** | `HIT` | | |
+| Run 1 | `MISS` | 191.02 | Fresh cache |
+| Run 2 | `MISS` | 120.58 | Fresh cache |
+| Run 3 | `MISS` | 122.71 | Fresh cache |
+| **Average (MISS)** | `MISS` | **144.77** | |
+| Run 1 | `HIT` | 10.54 | Reused cache |
+| Run 2 | `HIT` | 2.92 | Reused cache |
+| Run 3 | `HIT` | 2.18 | Reused cache |
+| **Average (HIT)** | `HIT` | **5.21** | |
+
+The cached responses averaged about 96% faster in this local run because they avoid the MongoDB query.
+
+## Validation Error Example
+
+`POST /api/v1/appointments` with an invalid `doctorId` is rejected before any database query:
+
+```json
+{
+  "success": false,
+  "message": "doctorId must be a valid MongoDB ObjectId"
+}
+```
 
 ## Richardson Maturity Model — Level 2
 
