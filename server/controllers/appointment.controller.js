@@ -4,6 +4,7 @@ const Doctor = require("../models/Doctor");
 const Counter = require("../models/Counter");
 const asyncHandler = require("../middleware/asyncHandler");
 const {
+  ACTIVE_APPOINTMENT_STATUSES,
   APPOINTMENT_STATUS,
   ROLES,
   STATUS_TRANSITIONS,
@@ -15,10 +16,11 @@ const {
   appointmentEvents,
   APPOINTMENT_EVENTS,
 } = require("../events/appointment.events");
+const reminderEvents = require("../events/appointmentEvents");
 
 const POPULATE_FIELDS = [
-  { path: "doctor", select: "name email specialization consultationFee" },
-  { path: "patient", select: "name email" },
+  { path: "doctorId", select: "name specialization consultationFee" },
+  { path: "patientId", select: "name email phone" },
 ];
 
 function parseDateOnly(value) {
@@ -48,16 +50,14 @@ function utcToday() {
 
 function serializeAppointment(appointment) {
   const object = appointment.toObject({ virtuals: true });
-  const { id, ...appointmentObject } = object;
-  const doctor = appointmentObject.doctor;
-  const patient = appointmentObject.patient;
+  const { id, doctorId, patientId, ...appointmentObject } = object;
 
   return {
     ...appointmentObject,
-    doctorId: doctor && doctor._id ? doctor._id : doctor,
-    doctorName: doctor && doctor.name ? doctor.name : null,
-    patientId: patient && patient._id ? patient._id : patient,
-    patientName: patient && patient.name ? patient.name : null,
+    doctorId: doctorId && doctorId._id ? doctorId._id : doctorId,
+    doctorName: doctorId && doctorId.name ? doctorId.name : null,
+    patientId: patientId && patientId._id ? patientId._id : patientId,
+    patientName: patientId && patientId.name ? patientId.name : null,
   };
 }
 
@@ -66,16 +66,12 @@ function documentId(value) {
 }
 
 function canAccessAppointment(user, appointment) {
-  if (user.role === ROLES.ADMIN) {
+  if (user.role === ROLES.ADMIN || user.role === ROLES.DOCTOR) {
     return true;
   }
 
   if (user.role === ROLES.PATIENT) {
-    return String(documentId(appointment.patient)) === String(user._id);
-  }
-
-  if (user.role === ROLES.DOCTOR) {
-    return !user.doctor || String(documentId(appointment.doctor)) === String(user.doctor);
+    return String(documentId(appointment.patientId)) === String(user.id);
   }
 
   return false;
@@ -95,39 +91,19 @@ async function findAppointment(identifier) {
   );
 }
 
-function applyStatusTimestamp(appointment, status) {
-  const now = new Date();
-
-  if (status === APPOINTMENT_STATUS.CHECKED_IN) {
-    appointment.checkedInAt = now;
-  }
-
-  if (status === APPOINTMENT_STATUS.IN_CONSULTATION) {
-    appointment.startedAt = now;
-  }
-
-  if (status === APPOINTMENT_STATUS.COMPLETED) {
-    appointment.completedAt = now;
-  }
-
-  if (status === APPOINTMENT_STATUS.CANCELLED) {
-    appointment.cancelledAt = now;
-  }
-}
-
 const listAppointments = asyncHandler(async (req, res) => {
   const filter = {};
 
   if (req.user.role === ROLES.PATIENT) {
-    filter.patient = req.user._id;
+    filter.patientId = req.user.id;
   }
 
-  if (req.user.role === ROLES.DOCTOR && req.user.doctor) {
-    filter.doctor = req.user.doctor;
-  }
+  if (req.user.role === ROLES.ADMIN) {
+    const doctorId = req.query.doctorId || req.query.doctor;
 
-  if (req.user.role === ROLES.ADMIN && req.query.doctor) {
-    filter.doctor = req.query.doctor;
+    if (doctorId) {
+      filter.doctorId = doctorId;
+    }
   }
 
   if (req.query.status) {
@@ -185,7 +161,6 @@ const bookAppointment = asyncHandler(async (req, res) => {
   const doctorId = String(req.body.doctorId || req.body.doctor || "").trim();
   const timeSlot = String(req.body.timeSlot || "").trim();
   const visitType = String(req.body.visitType || VISIT_TYPES.IN_PERSON).trim();
-  const notes = String(req.body.notes || "").trim();
   const appointmentDate = parseDateOnly(req.body.date);
 
   if (!doctorId || !mongoose.Types.ObjectId.isValid(doctorId)) {
@@ -239,18 +214,11 @@ const bookAppointment = asyncHandler(async (req, res) => {
     });
   }
 
-  if (!doctor.availableSlots.includes(timeSlot)) {
-    return res.status(400).json({
-      success: false,
-      message: "This doctor does not consult during the selected time slot",
-    });
-  }
-
   const existingAppointment = await Appointment.exists({
-    doctor: doctor._id,
+    doctorId: doctor._id,
     date: appointmentDate,
     timeSlot,
-    active: true,
+    status: { $in: [...ACTIVE_APPOINTMENT_STATUSES] },
   });
 
   if (existingAppointment) {
@@ -274,13 +242,12 @@ const bookAppointment = asyncHandler(async (req, res) => {
   try {
     appointment = await Appointment.create({
       appointmentNo: `APT-${sequence}`,
-      patient: req.user._id,
-      doctor: doctor._id,
+      patientId: req.user.id,
+      doctorId: doctor._id,
       date: appointmentDate,
       timeSlot,
       visitType,
       fee,
-      notes,
       status: APPOINTMENT_STATUS.BOOKED,
     });
   } catch (error) {
@@ -300,16 +267,26 @@ const bookAppointment = asyncHandler(async (req, res) => {
     appointmentId: appointment._id,
     appointmentNo: appointment.appointmentNo,
     doctorId: doctor._id,
-    patientId: req.user._id,
-    actor: req.user._id,
+    patientId: req.user.id,
+    actor: req.user.id,
   });
+
+  try {
+    reminderEvents.emit("appointment-booked", {
+      appointmentNo: appointment.appointmentNo,
+      doctorName: doctor.name,
+      date: appointmentDate.toISOString().slice(0, 10),
+      timeSlot: appointment.timeSlot,
+    });
+  } catch (error) {
+    console.error("[REMINDER] dispatch failed:", error.message);
+  }
 
   res.status(201).json(serializeAppointment(appointment));
 });
 
 const updateAppointmentStatus = asyncHandler(async (req, res) => {
   const status = String(req.body.status || "").trim();
-  const cancellationReason = String(req.body.cancellationReason || "").trim();
 
   if (!Object.values(APPOINTMENT_STATUS).includes(status)) {
     return res.status(400).json({
@@ -369,12 +346,6 @@ const updateAppointmentStatus = asyncHandler(async (req, res) => {
   }
 
   appointment.status = status;
-  applyStatusTimestamp(appointment, status);
-
-  if (status === APPOINTMENT_STATUS.CANCELLED) {
-    appointment.cancellationReason = cancellationReason || null;
-  }
-
   await appointment.save();
   await appointment.populate(POPULATE_FIELDS);
 
@@ -382,7 +353,7 @@ const updateAppointmentStatus = asyncHandler(async (req, res) => {
     appointmentId: appointment._id,
     appointmentNo: appointment.appointmentNo,
     status: appointment.status,
-    actor: req.user._id,
+    actor: req.user.id,
   };
 
   appointmentEvents.emit(APPOINTMENT_EVENTS.STATUS_CHANGED, payload);

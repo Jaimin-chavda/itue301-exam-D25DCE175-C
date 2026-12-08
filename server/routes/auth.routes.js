@@ -1,5 +1,5 @@
 const express = require("express");
-const { protect } = require("../middleware/auth");
+const authGuard = require("../middleware/authGuard");
 const {
   register,
   login,
@@ -10,6 +10,6 @@ const router = express.Router();
 
 router.post("/register", register);
 router.post("/login", login);
-router.get("/me", protect, me);
+router.get("/me", authGuard, me);
 
 module.exports = router;

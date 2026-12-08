@@ -11,8 +11,11 @@ function cacheResponse(keyBuilder, ttlSeconds) {
     const cachedBody = cache.get(key);
 
     if (cachedBody !== undefined) {
+      res.set("X-Cache", "HIT");
       return res.json(cachedBody);
     }
+
+    res.set("X-Cache", "MISS");
 
     const originalJson = res.json.bind(res);
 

@@ -1,23 +1,9 @@
 const Doctor = require("../models/Doctor");
 const asyncHandler = require("../middleware/asyncHandler");
-
-function escapeRegex(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const { cache } = require("../config/cache");
 
 const listDoctors = asyncHandler(async (req, res) => {
-  const filter = { isAvailable: true };
-
-  if (req.query.specialization) {
-    filter.specialization = new RegExp(escapeRegex(req.query.specialization), "i");
-  }
-
-  if (req.query.search) {
-    const search = new RegExp(escapeRegex(req.query.search), "i");
-    filter.$or = [{ name: search }, { specialization: search }];
-  }
-
-  const doctors = await Doctor.find(filter)
+  const doctors = await Doctor.find({})
     .sort({ name: 1 })
     .select("-__v")
     .lean();
@@ -38,7 +24,25 @@ const getDoctor = asyncHandler(async (req, res) => {
   res.json(doctor);
 });
 
+const toggleAvailability = asyncHandler(async (req, res) => {
+  const doctor = await Doctor.findById(req.params.id);
+
+  if (!doctor) {
+    return res.status(404).json({
+      success: false,
+      message: "Doctor not found",
+    });
+  }
+
+  doctor.isAvailable = !doctor.isAvailable;
+  await doctor.save();
+  cache.del("doctors:all");
+
+  res.json(doctor);
+});
+
 module.exports = {
   listDoctors,
   getDoctor,
+  toggleAvailability,
 };

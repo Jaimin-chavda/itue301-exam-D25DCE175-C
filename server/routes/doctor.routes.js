@@ -1,25 +1,25 @@
 const express = require("express");
-const { protect } = require("../middleware/auth");
+const authGuard = require("../middleware/authGuard");
+const authorize = require("../middleware/authorize");
 const cacheResponse = require("../middleware/cache");
+const { ROLES } = require("../config/constants");
 const {
   listDoctors,
   getDoctor,
+  toggleAvailability,
 } = require("../controllers/doctor.controller");
 
 const router = express.Router();
 
-router.use(protect);
+router.get("/", cacheResponse("doctors:all", 60), listDoctors);
 
-router.get(
-  "/",
-  cacheResponse(
-    (req) =>
-      `doctors:available:${req.query.specialization || "all"}:${req.query.search || "all"}`,
-    120,
-  ),
-  listDoctors,
+router.get("/:id", authGuard, getDoctor);
+
+router.patch(
+  "/:id",
+  authGuard,
+  authorize(ROLES.DOCTOR),
+  toggleAvailability,
 );
-
-router.get("/:id", getDoctor);
 
 module.exports = router;

@@ -14,17 +14,15 @@ const appointmentSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
-    patient: {
+    patientId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: [true, "Patient is required"],
-      index: true,
     },
-    doctor: {
+    doctorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Doctor",
       required: [true, "Doctor is required"],
-      index: true,
     },
     date: {
       type: Date,
@@ -48,8 +46,7 @@ const appointmentSchema = new mongoose.Schema(
     },
     fee: {
       type: Number,
-      required: [true, "Consultation fee is required"],
-      min: [0, "Consultation fee cannot be negative"],
+      min: [0, "Fee cannot be negative"],
     },
     status: {
       type: String,
@@ -58,39 +55,6 @@ const appointmentSchema = new mongoose.Schema(
         message: "Invalid appointment status",
       },
       default: APPOINTMENT_STATUS.BOOKED,
-      index: true,
-    },
-    active: {
-      type: Boolean,
-      default: true,
-    },
-    notes: {
-      type: String,
-      trim: true,
-      maxlength: [500, "Notes cannot exceed 500 characters"],
-      default: "",
-    },
-    cancellationReason: {
-      type: String,
-      trim: true,
-      maxlength: [300, "Cancellation reason cannot exceed 300 characters"],
-      default: null,
-    },
-    checkedInAt: {
-      type: Date,
-      default: null,
-    },
-    startedAt: {
-      type: Date,
-      default: null,
-    },
-    completedAt: {
-      type: Date,
-      default: null,
-    },
-    cancelledAt: {
-      type: Date,
-      default: null,
     },
   },
   {
@@ -100,37 +64,15 @@ const appointmentSchema = new mongoose.Schema(
 );
 
 appointmentSchema.index(
-  { doctor: 1, date: 1, timeSlot: 1 },
+  { doctorId: 1, date: 1, timeSlot: 1 },
   {
     unique: true,
-    partialFilterExpression: { active: true },
-    name: "unique_active_doctor_slot",
+    partialFilterExpression: {
+      status: { $in: [...ACTIVE_APPOINTMENT_STATUSES] },
+    },
   },
 );
 
-appointmentSchema.index({ patient: 1, createdAt: -1 });
-appointmentSchema.index({ doctor: 1, date: 1, status: 1 });
-
-appointmentSchema.pre("save", function keepActiveStatusInSync() {
-  if (this.isNew || this.isModified("status")) {
-    this.active = ACTIVE_APPOINTMENT_STATUSES.includes(this.status);
-  }
-});
-
-appointmentSchema.virtual("doctorName").get(function doctorName() {
-  return this.doctor && this.doctor.name ? this.doctor.name : null;
-});
-
-appointmentSchema.virtual("patientName").get(function patientName() {
-  return this.patient && this.patient.name ? this.patient.name : null;
-});
-
-appointmentSchema.set("toJSON", {
-  virtuals: true,
-  transform: (document, returnedObject) => {
-    delete returnedObject.id;
-    return returnedObject;
-  },
-});
+appointmentSchema.index({ patientId: 1, date: -1 });
 
 module.exports = mongoose.model("Appointment", appointmentSchema);

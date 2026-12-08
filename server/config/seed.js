@@ -1,6 +1,6 @@
 const { connectDB, disconnectDB } = require("./db");
 const { cache } = require("./cache");
-const { ROLES, TIME_SLOTS } = require("./constants");
+const { ROLES } = require("./constants");
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Appointment = require("../models/Appointment");
@@ -9,39 +9,21 @@ const Counter = require("../models/Counter");
 const DOCTORS = [
   {
     name: "Dr. Asha Mehta",
-    email: "asha.mehta@medislot.com",
-    phone: "9876500001",
     specialization: "Cardiology",
-    qualification: "MBBS, MD (Cardiology)",
     consultationFee: 500,
-    experienceYears: 12,
     isAvailable: true,
-    availableSlots: [...TIME_SLOTS],
-    bio: "Cardiologist focused on preventive heart care and hypertension management.",
   },
   {
     name: "Dr. Ravi Shah",
-    email: "ravi.shah@medislot.com",
-    phone: "9876500002",
     specialization: "Dermatology",
-    qualification: "MBBS, MD (Dermatology)",
     consultationFee: 400,
-    experienceYears: 8,
     isAvailable: true,
-    availableSlots: [...TIME_SLOTS],
-    bio: "Dermatologist treating skin, hair, and nail conditions.",
   },
   {
     name: "Dr. Neha Patel",
-    email: "neha.patel@medislot.com",
-    phone: "9876500003",
     specialization: "Orthopedics",
-    qualification: "MBBS, MS (Orthopedics)",
     consultationFee: 650,
-    experienceYears: 15,
     isAvailable: true,
-    availableSlots: [...TIME_SLOTS],
-    bio: "Orthopedic surgeon specializing in joint pain and sports injuries.",
   },
 ];
 
@@ -49,12 +31,22 @@ async function removeLegacyDocuments() {
   await Promise.all([
     Doctor.collection.deleteMany({ _id: { $type: "string" } }),
     User.collection.deleteMany({ passwordHash: { $exists: true } }),
-    Appointment.collection.deleteMany({ doctor: { $type: "string" } }),
+    Appointment.collection.deleteMany({
+      $or: [
+        { doctor: { $exists: true } },
+        { patient: { $exists: true } },
+        { doctorId: { $type: "string" } },
+        { patientId: { $type: "string" } },
+      ],
+    }),
   ]);
 }
 
 async function upsertDoctor(data) {
-  const existing = await Doctor.findOne({ email: data.email });
+  const existing = await Doctor.findOne({
+    name: data.name,
+    specialization: data.specialization,
+  });
 
   if (!existing) {
     return Doctor.create(data);
@@ -72,12 +64,20 @@ async function upsertUser(data) {
   }
 
   existing.name = data.name;
+  existing.phone = data.phone;
   existing.role = data.role;
-  existing.doctor = data.doctor || null;
   existing.password = data.password;
-  existing.isActive = true;
 
   return existing.save();
+}
+
+async function syncModelIndexes() {
+  await Promise.all([
+    User.syncIndexes(),
+    Doctor.syncIndexes(),
+    Appointment.syncIndexes(),
+    Counter.syncIndexes(),
+  ]);
 }
 
 async function seed({ reset = false } = {}) {
@@ -93,6 +93,7 @@ async function seed({ reset = false } = {}) {
   }
 
   await removeLegacyDocuments();
+  await syncModelIndexes();
 
   const doctors = [];
 
@@ -104,6 +105,7 @@ async function seed({ reset = false } = {}) {
     name: "Priya Patel",
     email: "patient@medislot.com",
     password: "patient123",
+    phone: "9876543210",
     role: ROLES.PATIENT,
   });
 
@@ -111,8 +113,8 @@ async function seed({ reset = false } = {}) {
     name: "Dr. Asha Mehta",
     email: "doctor@medislot.com",
     password: "doctor123",
+    phone: "9876543211",
     role: ROLES.DOCTOR,
-    doctor: doctors[0]._id,
   });
 
   await Counter.findByIdAndUpdate(
@@ -120,13 +122,6 @@ async function seed({ reset = false } = {}) {
     { $setOnInsert: { seq: 1000 } },
     { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
   );
-
-  await Promise.all([
-    User.createIndexes(),
-    Doctor.createIndexes(),
-    Appointment.createIndexes(),
-    Counter.createIndexes(),
-  ]);
 
   cache.flushAll();
 

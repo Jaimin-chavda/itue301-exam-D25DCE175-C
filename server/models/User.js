@@ -2,15 +2,12 @@ const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 const { ROLES } = require("../config/constants");
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
       required: [true, "Name is required"],
       trim: true,
-      maxlength: [80, "Name cannot exceed 80 characters"],
     },
     email: {
       type: String,
@@ -18,13 +15,17 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      match: [emailPattern, "Enter a valid email address"],
+      match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Enter a valid email address"],
     },
     password: {
       type: String,
       required: [true, "Password is required"],
-      minlength: [6, "Password must be at least 6 characters"],
       select: false,
+    },
+    phone: {
+      type: String,
+      trim: true,
+      match: [/^\d{10}$/, "Phone number must be exactly 10 digits"],
     },
     role: {
       type: String,
@@ -33,15 +34,6 @@ const userSchema = new mongoose.Schema(
         message: "Role must be patient, doctor, or admin",
       },
       default: ROLES.PATIENT,
-    },
-    doctor: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Doctor",
-      default: null,
-    },
-    isActive: {
-      type: Boolean,
-      default: true,
     },
   },
   {
@@ -67,9 +59,8 @@ userSchema.methods.toSafeObject = function toSafeObject() {
     _id: this._id,
     name: this.name,
     email: this.email,
+    phone: this.phone,
     role: this.role,
-    doctor: this.doctor,
-    isActive: this.isActive,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

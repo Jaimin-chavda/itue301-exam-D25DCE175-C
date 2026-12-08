@@ -1,6 +1,7 @@
 const express = require("express");
-const { protect } = require("../middleware/auth");
+const authGuard = require("../middleware/authGuard");
 const cacheResponse = require("../middleware/cache");
+const validateAppointment = require("../middleware/validateAppointment");
 const {
   listAppointments,
   getAppointment,
@@ -10,7 +11,7 @@ const {
 
 const router = express.Router();
 
-router.use(protect);
+router.use(authGuard);
 
 router.get(
   "/",
@@ -19,17 +20,17 @@ router.get(
       [
         "appointments",
         req.user.role,
-        req.user._id,
+        req.user.id,
         req.query.status || "all",
         req.query.date || "all",
-        req.query.doctor || "all",
+        req.query.doctorId || req.query.doctor || "all",
       ].join(":"),
     30,
   ),
   listAppointments,
 );
 
-router.post("/", bookAppointment);
+router.post("/", validateAppointment, bookAppointment);
 
 router.get("/:id", getAppointment);
 
