@@ -1,0 +1,53 @@
+const ROLES = Object.freeze({
+  PATIENT: "patient",
+  DOCTOR: "doctor",
+  ADMIN: "admin",
+});
+
+const APPOINTMENT_STATUS = Object.freeze({
+  BOOKED: "booked",
+  CHECKED_IN: "checked-in",
+  IN_CONSULTATION: "in-consultation",
+  COMPLETED: "completed",
+  CANCELLED: "cancelled",
+});
+
+const ACTIVE_APPOINTMENT_STATUSES = Object.freeze([
+  APPOINTMENT_STATUS.BOOKED,
+  APPOINTMENT_STATUS.CHECKED_IN,
+  APPOINTMENT_STATUS.IN_CONSULTATION,
+]);
+
+const STATUS_TRANSITIONS = Object.freeze({
+  [APPOINTMENT_STATUS.BOOKED]: APPOINTMENT_STATUS.CHECKED_IN,
+  [APPOINTMENT_STATUS.CHECKED_IN]: APPOINTMENT_STATUS.IN_CONSULTATION,
+  [APPOINTMENT_STATUS.IN_CONSULTATION]: APPOINTMENT_STATUS.COMPLETED,
+});
+
+const VISIT_TYPES = Object.freeze({
+  IN_PERSON: "in-person",
+  VIDEO: "video",
+});
+
+const TIME_SLOTS = Object.freeze([
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30",
+]);
+
+const VIDEO_CONSULTATION_DISCOUNT = 0.2;
+
+module.exports = {
+  ROLES,
+  APPOINTMENT_STATUS,
+  ACTIVE_APPOINTMENT_STATUSES,
+  STATUS_TRANSITIONS,
+  VISIT_TYPES,
+  TIME_SLOTS,
+  VIDEO_CONSULTATION_DISCOUNT,
+};

@@ -28,6 +28,11 @@ export default function LoginPage() {
   return (
     <form className="form" onSubmit={handleSubmit}>
       <h2>Login</h2>
+      <p className="hint">
+        Demo doctor: doctor@medislot.com / doctor123
+        <br />
+        Demo patient: patient@medislot.com / patient123
+      </p>
       <input name="email" type="email" placeholder="Email" value={form.email} onChange={handleChange} required />
       <input name="password" type="password" placeholder="Password" value={form.password} onChange={handleChange} minLength={6} required />
       <button disabled={loading}>{loading ? 'Logging in...' : 'Login'}</button>

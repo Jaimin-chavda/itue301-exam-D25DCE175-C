@@ -1,81 +1,53 @@
-// Temporary in-memory mock. Replace with real /api/v1 calls once the backend is ready.
-import { calculateFee } from "./utils/helpers";
+const BASE_URL = "/api/v1";
+const STORAGE_KEY = "medislot_auth";
 
-const delay = (data) =>
-  new Promise((resolve) => setTimeout(() => resolve(data), 500));
+const getToken = () => {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY))?.token ?? null;
+  } catch {
+    return null;
+  }
+};
 
-const doctors = [
-  {
-    _id: "d1",
-    name: "Dr. Asha Mehta",
-    specialization: "Cardiology",
-    consultationFee: 500,
-    isAvailable: true,
-  },
-  {
-    _id: "d2",
-    name: "Dr. Ravi Shah",
-    specialization: "Dermatology",
-    consultationFee: 400,
-    isAvailable: true,
-  },
-  {
-    _id: "d3",
-    name: "Dr. Neha Patel",
-    specialization: "Orthopedics",
-    consultationFee: 650,
-    isAvailable: true,
-  },
-];
+async function request(path, options = {}) {
+  const headers = { ...options.headers };
+  if (options.body) headers["Content-Type"] = "application/json";
 
-let appointments = [];
-let counter = 1000;
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
 
-export const loginUser = ({ email }) => {
-  const role = email.toLowerCase().includes("doctor") ? "doctor" : "patient";
-  return delay({
-    token: "mock-token",
-    user: { name: email.split("@")[0], email, role },
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+  } catch {
+    throw new Error("Cannot reach the server. Is the API running?");
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.message || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+export const loginUser = ({ email, password }) =>
+  request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
   });
-};
 
-export const getDoctors = () => delay(doctors.filter((d) => d.isAvailable));
+export const getDoctors = () => request("/doctors");
 
-export const getAppointments = () => delay([...appointments]);
+export const getAppointments = () => request("/appointments");
 
-export const bookAppointment = async ({
-  doctorId,
-  date,
-  timeSlot,
-  visitType,
-}) => {
-  const doctor = doctors.find((d) => d._id === doctorId);
-  const taken = appointments.some(
-    (a) =>
-      a.doctorId === doctorId &&
-      a.date === date &&
-      a.timeSlot === timeSlot &&
-      a.status !== "cancelled",
-  );
-  if (taken) throw new Error("This slot is already booked");
+export const bookAppointment = (appointment) =>
+  request("/appointments", {
+    method: "POST",
+    body: JSON.stringify(appointment),
+  });
 
-  const appointment = {
-    appointmentNo: `APT-${++counter}`,
-    doctorId,
-    doctorName: doctor.name,
-    date,
-    timeSlot,
-    visitType,
-    fee: calculateFee(doctor.consultationFee, visitType),
-    status: "booked",
-  };
-  appointments = [...appointments, appointment];
-  return delay(appointment);
-};
-
-export const updateStatus = (appointmentNo, status) => {
-  appointments = appointments.map((a) =>
-    a.appointmentNo === appointmentNo ? { ...a, status } : a,
-  );
-  return delay({ appointmentNo, status });
-};
+export const updateStatus = (appointmentNo, status) =>
+  request(`/appointments/${encodeURIComponent(appointmentNo)}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
